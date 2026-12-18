@@ -3449,7 +3449,7 @@ var bundled = {};
 XS.load = function (id) {
   var p;
   if (XS.scenes[id]) p = Promise.resolve();
-  else if (window.XS_BUNDLED) p = loadScript('dist/' + id + '.js').then(function () { if (!XS.scenes[id]) throw new Error('empty bundle'); bundled[id] = true; }).catch(function () { return loadScript('scenes/' + id + '/main.js'); });
+  else if (window.XS_BUNDLED) p = loadScript(id + '.js').then(function () { if (!XS.scenes[id]) throw new Error('empty bundle'); bundled[id] = true; }).catch(function () { return loadScript('scenes/' + id + '/main.js'); });
   else p = loadScript('scenes/' + id + '/main.js');
   return p.then(function () {
     var def = XS.scenes[id]; if (!def) throw new Error('scenes/' + id + '/main.js did not call XS.registerScene({id:"' + id + '"})');
@@ -3719,7 +3719,7 @@ function drawBand(S, band, t, dt) {
 var shown = rt.shownHotspots = [];
 function layoutHotspots(S) {
   shown.length = 0; if (!rt.labels) return; var hs = S._hsSorted || (S._hsSorted = S.hotspots.slice().sort(function (a, b) { return b.priority - a.priority || a.n - b.n; })), px = cam.px, i, j, W = rt.W, H = rt.H, gap2 = rt.touch ? 46 * 46 : 30 * 30; /* m9: finger-sized pins keep finger-sized gaps */
-  for (i = 0; i < hs.length; i++) { var h = hs[i]; if (px < h.minPx || px >= h.maxPx) continue; var hx = h.x, hy = h.y; if (h.at) { var q = h.at(S.t, S); hx = q[0]; hy = q[1]; } var sx = (hx - cam.x) * px + W / 2, sy = H / 2 - (hy - cam.y) * px; if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
+  for (i = 0; i < hs.length; i++) { var h = hs[i]; if (px < h.minPx || px >= h.maxPx) continue; var hx = h.x, hy = h.y; if (h.at) { var q = h.at(S.t, S); hx = q[0]; hy = q[1]; } var sx = (hx - cam.x) * px + W / 2, sy = H / 2 - (hy - cam.y) * px; if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue; var hb = rt.hudBox; if (hb && sx > hb[0] - 14 && sx < hb[2] + 14 && sy > hb[1] - 14 && sy < hb[3] + 14) continue; /* keine Nadel auf der Bildunterschrift */
     var ok = true; if (h !== rt.openHotspot) for (j = 0; j < shown.length; j++) { var o = shown[j], dx = o.sx - sx, dy = o.sy - sy; if (dx * dx + dy * dy < gap2) { ok = false; break; } }
     if (ok) { h.sx = sx; h.sy = sy; shown.push(h); if (shown.length > 70) break; } }
 }
@@ -3868,10 +3868,11 @@ function pickActionCam(S, off) { var best = null; for (var i = 0; i < S.actions.
   if (!a.camera || !(a.running || a.on) || (off && off[a.id] === a.count)) continue; if (best && (a.t0 || 0) < (best.a.t0 || 0)) continue;
   var cv = a.camera(a.toggle ? 1 : a.p, S.t - a.t0, S); if (cv && cv.w) best = { a: a, cv: cv }; } return best; }
 /* ---------- camera ---------- */
-function limits() { var S = rt.S; if (!S) return; var b = S.bounds; rt.minPx = Math.min(rt.W / (b.x1 - b.x0), rt.H / (b.y1 - b.y0)) * 0.94; rt.maxPx = Math.max(rt.minPx * 2, S.def.maxPx || 220); }
-function clampCam(o, kx, ky, kp) { var S = rt.S; if (!S) return; var b = S.bounds; o[kp] = clamp(o[kp], rt.minPx, rt.maxPx); var hw = rt.W / 2 / o[kp], hh = rt.H / 2 / o[kp], mx = (b.x1 - b.x0) * 0.03, my = (b.y1 - b.y0) * 0.03;
+function limits() { var S = rt.S; if (!S) return; var b = S.bounds; rt.minPx = Math.min(rt.W / (b.x1 - b.x0), rt.H / (b.y1 - b.y0)) * (rt.H <= 500 ? 0.7 : 0.9); rt.maxPx = Math.max(rt.minPx * 2, S.def.maxPx || 220); }
+rt.limits = limits; rt.pad = [0, 0, 0, 0];
+function clampCam(o, kx, ky, kp) { var S = rt.S; if (!S) return; var b = S.bounds, P = rt.pad; o[kp] = clamp(o[kp], rt.minPx, rt.maxPx); var hw = rt.W / 2 / o[kp], hh = rt.H / 2 / o[kp], mx = (b.x1 - b.x0) * 0.03, my = (b.y1 - b.y0) * 0.03;
   /* a view larger than the bounds may sit anywhere that still covers them (r3: was forced to the centre) */
-  var x0 = b.x0 - mx + hw, x1 = b.x1 + mx - hw; o[kx] = x0 > x1 ? clamp(o[kx], x1, x0) : clamp(o[kx], x0, x1); var y0 = b.y0 - my + hh, y1 = b.y1 + my - hh, pb = (rt.padB || 0) / o[kp]; /* m9: rt.padB = px of the view hidden under a bottom sheet: the camera may sink that much further so what was tapped can clear the sheet */
+  var x0 = b.x0 - mx + hw - P[0] / o[kp], x1 = b.x1 + mx - hw + P[2] / o[kp]; o[kx] = x0 > x1 ? clamp(o[kx], x1, x0) : clamp(o[kx], x0, x1); var y0 = b.y0 - my + hh, y1 = b.y1 + my - hh + P[1] / o[kp], pb = Math.max(rt.padB || 0, P[3]) / o[kp]; /* m9: rt.padB = px of the view hidden under a bottom sheet: the camera may sink that much further so what was tapped can clear the sheet */
   o[ky] = y0 > y1 ? clamp(o[ky], y1 - pb, y0) : clamp(o[ky], y0 - pb, y1); }
 rt.setView = function (x, y, px, instant) { cam.tx = x; cam.ty = y; cam.tpx = px; cam.anchor = null; cam.fly = null; clampCam(cam, 'tx', 'ty', 'tpx'); if (instant) { cam.x = cam.tx; cam.y = cam.ty; cam.px = cam.tpx; cam.vx = cam.vy = 0; } notifyCam(); };
 /* ---------- home view: def.home {x,y,w[,h]} | def.home/homeBounds {x0,y0,x1,y1} | automatic crop to the subject ---------- */
@@ -4170,6 +4171,7 @@ ui.init = function () {
   var viewer = $('xs-viewer'), canvas = $('xs-canvas'); if (!viewer || !canvas) return;
   /* m9: phones and tablets (coarse pointer): finger wording, a pixel budget for the canvas and smaller caches (see API.md, "Mobile") */
   var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  var nav = null;
   function phone() { return viewer.clientWidth <= 640; } /* the layout where cards are bottom sheets and the toolbar sits at the bottom (index.html) */
   if (coarse) { rt.lowMem = true; rt.maxCanvasPx = 2.6e6; }
   rt.mount(canvas);
@@ -4189,7 +4191,7 @@ ui.init = function () {
     function end(e) { if (!on) return; on = false; var dy = (e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientY : y0) - y0; card.style.transform = ''; if (phone() && e.type === 'touchend' && (dy > 70 || (dy > 28 && e.timeStamp - t0 < 260))) close(); }
     card.addEventListener('touchend', end); card.addEventListener('touchcancel', end); }
   sheet($('xs-spot'), function () { rt.openSpot(null); }); sheet($('xs-tour'), function () { rt.tourStop(); }); sheet($('xs-follow'), function () { rt.setFollow(null); }); sheet($('xs-actions'), function () { closeMenus(); });
-  function cards() { viewer.classList.toggle('xs-hascard', !$('xs-spot').hidden || !$('xs-tour').hidden || !$('xs-follow').hidden || !$('xs-actions').hidden);
+  function cards() { viewer.classList.toggle('xs-hascard', !$('xs-spot').hidden || !$('xs-tour').hidden || !$('xs-follow').hidden || !$('xs-actions').hidden || !!(nav && nav.isOpen())); if (nav) nav.pad();
     if (rt.padB && $('xs-spot').hidden) { rt.padB = 0; if (rt.S && !rt.cam.fly && !rt.dragging) rt.zoomAt(rt.W / 2, rt.H / 2, 1); } /* the sheet is gone: the camera settles back inside the sheet of paper */ }
   /* the part of the viewer a card leaves free: above a bottom sheet, or left of a side card; [x0, y0, x1, y1] in canvas pixels */
   function freeBox(card) { var W = rt.W, H = rt.H, v = viewer.getBoundingClientRect(), r = card.getBoundingClientRect(), tb = viewer.querySelector('.xs-tl').getBoundingClientRect(), top = tb.bottom - v.top + 8;
@@ -4200,8 +4202,8 @@ ui.init = function () {
   canvas.addEventListener('pointerdown', function () { clearTimeout(hintT); hintT = setTimeout(hideHint, 900); });
   rt.ui.onScene = function (s) {
     S = s; $('xs-title').textContent = s.def.title || s.id;
-    buildActions(); $('xs-btn-tour').hidden = !s.tour.length; $('xs-btn-actions').hidden = !s.actions.length; setSpeed(1); setLabels(true); showTour(-1); showFollow(null); showSpot(null); lastBar = ''; rt._camDirty = true;
-    var hint = $('xs-hint'), tall = rt.H > rt.W * 1.15; hint.textContent = rt.touch || coarse ? 'Ziehen, mit zwei Fingern zoomen, Nadeln und Personen antippen' + (tall && phone() ? '. Quer gehalten siehst du mehr.' : '') : 'Ziehen zum Verschieben · Scrollen zum Zoomen · Nadeln und Personen anklicken';
+    buildActions(); $('xs-btn-tour').hidden = !s.tour.length; $('xs-btn-actions').hidden = !s.actions.length; setSpeed(1); setLabels(true); showFollow(null); showSpot(null); nav.build(); lastBar = ''; rt._camDirty = true;
+    var hint = $('xs-hint'), tall = rt.H > rt.W * 1.15; hint.textContent = rt.touch || coarse ? 'Mit einem Finger schieben, mit zwei Fingern zoomen' : 'Ziehen zum Verschieben · Scrollen zum Zoomen · Nadeln und Personen anklicken';
     hint.classList.remove('xs-gone'); clearTimeout(hintT); hintT = setTimeout(hideHint, 7000); cards();
   };
   var NICE = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
@@ -4214,16 +4216,10 @@ ui.init = function () {
   };
   function fmt(n) { return n >= 1000 ? Math.round(n / 10) * 10 : n; }
   /* ----- toolbar ----- */
-  function setLabels(on) { rt.labels = on; $('xs-btn-labels').setAttribute('aria-pressed', on ? 'true' : 'false'); if (!on) { rt.openSpot(null); } }
-  $('xs-btn-labels').onclick = function () { setLabels(!rt.labels); };
-  function setSpeed(v) { rt.speed = v; ['0', '1', '4'].forEach(function (k) { $('xs-sp-' + k).setAttribute('aria-pressed', String(v) === k ? 'true' : 'false'); }); }
+  function setLabels(on) { want0 = on; if (nav) nav.want(on); else rt.labels = on; $('xs-btn-labels').setAttribute('aria-pressed', on ? 'true' : 'false'); if (!on) { rt.openSpot(null); } }
+  var want0 = true; $('xs-btn-labels').onclick = function () { setLabels(!want0); };
+  function setSpeed(v) { rt.speed = v; ['0', '1', '4'].forEach(function (k) { $('xs-sp-' + k).setAttribute('aria-pressed', String(v) === k ? 'true' : 'false'); }); $('xs-speed-v').textContent = v === 0 ? 'II' : v + '×'; $('xs-btn-speed').setAttribute('aria-label', 'Tempo: ' + (v === 0 ? 'Pause' : v + '-fach')); $('xs-speed-l').textContent = v === 0 ? 'Pause' : 'Tempo'; }
   $('xs-sp-0').onclick = function () { setSpeed(0); }; $('xs-sp-1').onclick = function () { setSpeed(1); }; $('xs-sp-4').onclick = function () { setSpeed(4); };
-  $('xs-btn-tour').onclick = function () { if (rt.tourIdx >= 0) rt.tourStop(); else rt.tourGo(0); };
-  $('xs-tour-prev').onclick = function () { rt.tourGo(rt.tourIdx - 1); }; $('xs-tour-next').onclick = function () { rt.tourGo(rt.tourIdx + 1); }; $('xs-tour-close').onclick = function () { rt.tourStop(); };
-  function showTour(i, s) { var c = $('xs-tour'); c.hidden = i < 0; $('xs-btn-tour').setAttribute('aria-pressed', i >= 0 ? 'true' : 'false'); if (i < 0) { cards(); return; } showSpot(null); rt.openHotspot = null; closeMenus(); $('xs-tour-n').textContent = (i + 1) + ' / ' + S.tour.length; $('xs-tour-title').textContent = s.title || ''; $('xs-tour-text').textContent = s.text || ''; c.scrollTop = 0; cards();
-    /* m9: on a phone the tour card is a bottom sheet: frame the stop in the part of the screen it leaves free (upright: zoomed in up to 1.5x on the middle of the stop, never losing its height) */
-    if (phone() || coarse) { var f = freeBox(c), fw = f[2] - f[0], fh = f[3] - f[1], sh = s.h || s.w * 0.6; if (fw > 80 && fh > 80) { var px = Math.min(fw / s.w, fh / sh); if (fh > fw) px = Math.min(px * 1.5, fh / sh); px = clamp(px, rt.minPx, rt.maxPx); rt.flyTo(s.x - ((f[0] + f[2]) / 2 - rt.W / 2) / px, s.y + ((f[1] + f[3]) / 2 - rt.H / 2) / px, px); } } }
-  rt.ui.onTour = showTour;
   /* actions menu */
   var actRows = [];
   function buildActions() {
@@ -4231,7 +4227,7 @@ ui.init = function () {
     S.actions.forEach(function (a) {
       var b = el('button', 'xs-action'); b.type = 'button'; var top = el('span', 'xs-action-top'); top.appendChild(el('span', 'xs-action-label', a.label)); var stt = el('span', 'xs-action-state', a.toggle ? 'AUS' : 'BEREIT'); top.appendChild(stt); b.appendChild(top);
       if (a.desc) b.appendChild(el('span', 'xs-action-desc', a.desc)); var bar = el('span', 'xs-action-bar'), fill = el('i'); bar.appendChild(fill); b.appendChild(bar);
-      b.onclick = function () { if (rt.tourIdx >= 0) rt.tourStop(); if (rt.follow) rt.setFollow(null); S.fire(a.id); updateActions(true); if (phone()) setTimeout(closeMenus, 350); /* m9: the sheet gets out of the way of the set piece */ }; list.appendChild(b); actRows.push({ a: a, b: b, st: stt, fill: fill, last: '' });
+      b.onclick = function () { if (rt.tourIdx >= 0) rt.tourStop(); if (rt.follow) rt.setFollow(null); if (rt.openHotspot) rt.openSpot(null); nav.action(a.id); S.fire(a.id); updateActions(true); if (compact()) setTimeout(closeMenus, 250); /* m9: the sheet gets out of the way of the set piece */ }; list.appendChild(b); actRows.push({ a: a, b: b, st: stt, fill: fill, last: '' });
     });
   }
   function updateActions(force) {
@@ -4247,7 +4243,7 @@ ui.init = function () {
   document.addEventListener('pointerdown', function (e) { var m = $('xs-actions'); if (!m.hidden && !m.contains(e.target) && e.target !== $('xs-btn-actions') && !$('xs-btn-actions').contains(e.target)) closeMenus(); });
   /* follow card */
   var fNote = '';
-  function showFollow(p) { var c = $('xs-follow'); c.hidden = !p; cards(); if (!p) return; if (phone()) { closeMenus(); if (rt.openHotspot) rt.openSpot(null); if (rt.tourIdx >= 0) rt.tourStop(); } $('xs-follow-name').textContent = p.name; $('xs-follow-role').textContent = p.role || ''; fNote = ''; updateFollow(); }
+  function showFollow(p) { var c = $('xs-follow'); c.hidden = !p; cards(); if (!p) return; if (nav) nav.want(want0); if (phone()) { closeMenus(); if (rt.openHotspot) rt.openSpot(null); if (rt.tourIdx >= 0) rt.tourStop(); } $('xs-follow-name').textContent = p.name; $('xs-follow-role').textContent = p.role || ''; fNote = ''; updateFollow(); }
   function updateFollow() { var p = rt.follow; if (!p || !S) return; var n = S.personNote(p) || defaultNote(p); if (p.st.hidden) n = 'Gerade nicht im Bild. Die Kamera hält den Platz.'; if (n !== fNote) { fNote = n; $('xs-follow-note').textContent = n; } }
   var POSE_NOTE = { walk: 'Geht', run: 'Rennt', stand: 'Steht da und schaut', talk: 'Redet', listen: 'Hört zu', haul: 'Zieht an der Leine', wave: 'Winkt', cheer: 'Jubelt', hammer: 'Hämmert', write: 'Schreibt mit' };
   function defaultNote(p) { return POSE_NOTE[(p.st.pose || '').split('+')[0]] || 'Ist beschäftigt'; }
@@ -4263,9 +4259,80 @@ ui.init = function () {
     if (viewer.hidden || e.metaKey || e.ctrlKey || e.altKey) return; var tag = (e.target && e.target.tagName) || '';
     if (e.key === 'Escape') { if (!$('xs-actions').hidden) closeMenus(); else if (rt.follow) rt.setFollow(null); else if (rt.openHotspot) rt.openSpot(null); else if (rt.tourIdx >= 0) rt.tourStop(); return; }
     if (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
-    if (e.key === 'l' || e.key === 'L') setLabels(!rt.labels); else if (e.key === ' ') { setSpeed(rt.speed ? 0 : 1); e.preventDefault(); } else if (e.key === ']' || (e.key === 'n' && rt.tourIdx >= 0)) rt.tourGo(rt.tourIdx + 1); else if (e.key === '[') rt.tourGo(rt.tourIdx - 1); else if (e.key === 't' || e.key === 'T') { if (rt.tourIdx >= 0) rt.tourStop(); else rt.tourGo(0); }
+    if (e.key === 'l' || e.key === 'L') setLabels(!want0); else if (e.key === ' ') { setSpeed(rt.speed ? 0 : 1); e.preventDefault(); } else if (e.key === ']' || (e.key === 'n' && rt.tourIdx >= 0)) rt.tourGo(rt.tourIdx + 1); else if (e.key === '[') rt.tourGo(rt.tourIdx - 1); else if (e.key === 't' || e.key === 'T') { if (rt.tourIdx >= 0) rt.tourStop(); else rt.tourGo(0); }
   });
-  $('xs-zoom-in').onclick = function () { rt.zoomAt(rt.W / 2, rt.H / 2, 1.8); }; $('xs-zoom-out').onclick = function () { rt.zoomAt(rt.W / 2, rt.H / 2, 1 / 1.8); }; $('xs-zoom-fit').onclick = $('xs-btn-fit').onclick = function () { rt.fitToggle(); };
+  $('xs-zoom-in').onclick = function () { rt.zoomAt(rt.W / 2, rt.H / 2, 1.8); }; $('xs-zoom-out').onclick = function () { rt.zoomAt(rt.W / 2, rt.H / 2, 1 / 1.8); }; 
+  /* ----- Kapitel: Leiste (Laptop), Blätterknöpfe und Liste (Handy) ----- */
+  var MQ = '(max-width:640px),(max-height:500px)', chap = -1, txt = false, want = true, strip = $('xs-strip'), pager = $('xs-pager'), list = $('xs-chapters');
+  function compact() { return window.matchMedia(MQ).matches; }
+  function shown(e) { return !!e && !e.hidden && e.getClientRects().length > 0; }
+  /* der Rand, den Knöpfe und Karten verdecken: [links, oben, rechts, unten] in Bildpunkten */
+  function insets() {
+    var v = viewer.getBoundingClientRect(), H = rt.H, w = rt.W, o = [10, 10, compact() ? 10 : 62, 12], tl = viewer.querySelector('.xs-tl'), tr = viewer.querySelector('.xs-tr');
+    [tl, tr].forEach(function (e) { var r = e.getBoundingClientRect(); if (r.top - v.top < H * 0.4) o[1] = Math.max(o[1], r.bottom - v.top + 8); });
+    rt.hudTop = o[1];
+    [tr, strip, pager].forEach(function (e) { if (!shown(e)) return; var r = e.getBoundingClientRect(); if (r.top - v.top > H * 0.5) o[3] = Math.max(o[3], v.bottom - r.top + 8); });
+    rt.hudBottom = o[3];
+    var c = $('xs-tour'); if (shown(c)) { var r = c.getBoundingClientRect(); if (r.width > w * 0.7) o[3] = Math.max(o[3], v.bottom - r.top + 8); else if (r.left - v.left < w * 0.3) o[0] = r.right - v.left + 16; }
+    return o;
+  }
+  function fitBox(b, o, top) {   /* Ausschnitt [x0,y0,x1,y1] in den freien Teil des Fensters setzen */
+    var fw = Math.max(60, rt.W - o[0] - o[2]), fh = Math.max(60, rt.H - o[1] - o[3]), bw = b[2] - b[0], bh = b[3] - b[1], px = Math.min(fw / bw, fh / bh), y;
+    if (top && px < 90) { px = Math.min(fw / bw, 125); px = clamp(px, rt.minPx, rt.maxPx); return { x: (b[0] + b[2]) / 2 - (o[0] - o[2]) / 2 / px, y: b[3] - (rt.H / 2 - o[1]) / px, px: px }; }
+    px = clamp(px, rt.minPx, rt.maxPx); return { x: (b[0] + b[2]) / 2 - (o[0] - o[2]) / 2 / px, y: (b[1] + b[3]) / 2 + (o[1] - o[3]) / 2 / px, px: px };
+  }
+  function syncPad() { if (!rt.W) return; rt.pad = insets(); }
+  rt.homeView = function () { if (!rt.S) return null; rt.limits(); syncPad(); var b = XS.sc_wright.homeBox(), v = fitBox(b, rt.pad); v.box = { x0: b[0], y0: b[1], x1: b[2], y1: b[3] }; return v; };
+  /* Ruhelage nach einer Aktion: das gewählte Kapitel, sonst die Übersicht */
+  function chapView() { var s = S.tour[chap], c = compact(); syncPad(); return fitBox(c && txt && s.pic ? s.pic : s.box, rt.pad, c && !txt && rt.W > rt.H && s.pic && chap > 0); }
+  rt.restView = function () { var v = chap >= 0 ? chapView() : rt.homeView(); return { x: v.x, y: v.y, w: rt.W / v.px }; };
+  /* Kamera einer Aktion: Platz für Anzeige und Bildunterschrift freihalten */
+  rt.actionView = function (land, port) { var o = insets(); if (compact()) o[1] += rt.W > rt.H ? 56 : 104; else o[3] += 94; var v = fitBox(rt.H > rt.W ? port : land, o); return { x: v.x, y: v.y, w: rt.W / v.px }; };
+  function applyLabels() { rt.labels = want && !(txt && compact()); }
+  function mark() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-k]'), function (b) { var on = +b.dataset.k === chap; if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); if (on && b.parentNode.id === 'xs-strip-list') { var p = b.parentNode; p.scrollTo({ left: b.offsetLeft - p.clientWidth / 2 + b.offsetWidth / 2, behavior: 'smooth' }); } });
+    $('xs-pager-mid').innerHTML = ''; var m = $('xs-pager-mid');
+    if (chap < 0) { m.appendChild(el('b', null, 'Tour starten')); m.appendChild(el('small', null, 'Die Geschichte in ' + S.tour.length + ' Bildern')); m.setAttribute('aria-label', 'Tour starten'); }
+    else { m.appendChild(el('b', null, S.tour[chap].title)); m.appendChild(el('small', null, (chap + 1) + ' von ' + S.tour.length + ' · Text lesen')); m.setAttribute('aria-label', S.tour[chap].title + ', Text lesen'); }
+    $('xs-pager-prev').hidden = $('xs-pager-next').hidden = chap < 0;
+  }
+  function frame() { if (chap < 0) return; var v = chapView(); rt._atHome = false; rt.flyTo(v.x, v.y, v.px); }
+  function go(i, text) {
+    if (!S) return; var n = S.tour.length, s; i = ((i % n) + n) % n; s = S.tour[i]; if (rt.openHotspot) rt.openSpot(null); if (rt.follow) rt.setFollow(null);
+    closeMenus(); closeList(); var fresh = i !== chap; chap = i; txt = text; rt.tourIdx = text ? i : -1;
+    if (fresh || text) { try { s.onEnter(S, s, i); } catch (e) { console.error(e); } }
+    paint(); frame();
+  }
+  function paint() {
+    var c = $('xs-tour'), s = chap >= 0 && S.tour[chap]; c.hidden = !(txt && s); $('xs-btn-tour').setAttribute('aria-pressed', txt ? 'true' : 'false');
+    if (txt && s) { $('xs-tour-n').textContent = (chap + 1) + ' von ' + S.tour.length; $('xs-tour-title').textContent = s.title; $('xs-tour-text').textContent = s.text; c.scrollTop = 0; $('xs-tour-prev').disabled = chap === 0; $('xs-tour-next').textContent = chap === S.tour.length - 1 ? 'Von vorn' : 'Weiter →'; }
+    applyLabels(); mark(); cards();
+  }
+  function shut(refit) { if (!txt) return; txt = false; rt.tourIdx = -1; paint(); if (refit) frame(); }
+  rt.tourGo = function (i) { go(i, true); }; rt.tourStop = function () { shut(false); }; rt.ui.onTour = function () {};
+  function leave() { chap = -1; txt = false; rt.tourIdx = -1; paint(); }
+  function closeList() { list.hidden = true; $('xs-btn-chapters').setAttribute('aria-expanded', 'false'); cards(); }
+  function buildNav() {
+    $('xs-strip-list').textContent = ''; $('xs-chapters-list').textContent = '';
+    S.tour.forEach(function (s, i) { var a = el('button', 'xs-tab', s.k), b = el('button', 'xs-row'); a.type = b.type = 'button'; a.title = s.title; a.dataset.k = b.dataset.k = i; b.appendChild(el('span', 'xs-row-n', String(i + 1))); var t = el('span', 'xs-row-t'); t.appendChild(el('b', null, s.title)); t.appendChild(el('small', null, s.k)); b.appendChild(t); a.onclick = b.onclick = function () { go(i, true); }; $('xs-strip-list').appendChild(a); $('xs-chapters-list').appendChild(b); });
+    chap = -1; txt = false; paint();
+  }
+  $('xs-btn-tour').onclick = function () { if (txt) shut(true); else go(chap < 0 ? 0 : chap, true); };
+  $('xs-tour-prev').onclick = function () { go(chap - 1, true); }; $('xs-tour-next').onclick = function () { go(chap + 1, true); };
+  $('xs-tour-close').onclick = $('xs-tour-big').onclick = function () { shut(true); };
+  $('xs-strip-prev').onclick = function () { go(chap < 0 ? 0 : chap - 1, txt || chap < 0); }; $('xs-strip-next').onclick = function () { go(chap + 1, txt || chap < 0); };
+  $('xs-pager-prev').onclick = function () { go(chap - 1, false); }; $('xs-pager-next').onclick = function () { go(chap + 1, false); }; $('xs-pager-mid').onclick = function () { go(chap < 0 ? 0 : chap, true); };
+  $('xs-btn-chapters').onclick = function () { var open = list.hidden; closeMenus(); if (rt.openHotspot) rt.openSpot(null); if (rt.follow) rt.setFollow(null); if (txt) shut(false); list.hidden = !open; this.setAttribute('aria-expanded', open ? 'true' : 'false'); cards(); if (open) { var cur = list.querySelector('[aria-current]'); list.scrollTop = cur && cur.offsetTop > list.clientHeight - 70 ? cur.offsetTop - list.clientHeight / 2 : 0; } };
+  $('xs-chapters-close').onclick = closeList; sheet(list, closeList);
+  document.addEventListener('pointerdown', function (e) { if (!list.hidden && !list.contains(e.target) && !$('xs-btn-chapters').contains(e.target)) closeList(); });
+  $('xs-btn-speed').onclick = function () { setSpeed(rt.speed === 1 ? 4 : rt.speed === 4 ? 0 : 1); };
+  $('xs-btn-fit').onclick = $('xs-zoom-fit').onclick = function () { if (chap >= 0 || txt) { leave(); rt.home(false); } else rt.fitToggle(); };
+  /* quer über die Textkarte wischen blättert */
+  (function () { var c = $('xs-tour'), x0 = 0, y0 = 0, on = false; c.addEventListener('touchstart', function (e) { on = e.touches.length === 1; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true }); c.addEventListener('touchend', function (e) { if (!on || !txt) return; on = false; var t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; if (Math.abs(dx) > 55 && Math.abs(dx) > 2 * Math.abs(dy)) { if (dx < 0) go(chap + 1, true); else if (chap > 0) go(chap - 1, true); } }, { passive: true }); })();
+  /* Tastatur: Bild auf/ab blättert immer, die Pfeile nur, solange ein Kapiteltext offen ist */
+  document.addEventListener('keydown', function (e) { if (!S || e.metaKey || e.ctrlKey || e.altKey) return; var d = e.key === 'PageDown' || (txt && e.key === 'ArrowRight') ? 1 : e.key === 'PageUp' || (txt && e.key === 'ArrowLeft') ? -1 : 0; if (d) { e.preventDefault(); e.stopPropagation(); if (chap < 0) go(0, true); else if (chap + d >= 0) go(chap + d, txt); } else if (e.key === 'Escape' && !list.hidden) { closeList(); e.stopPropagation(); } else if (e.key === 'Escape' && txt && $('xs-actions').hidden && !rt.openHotspot) { shut(true); e.stopPropagation(); } }, true);
+  var rz = 0, tall = null; window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(function () { if (!S) return; closeList(); closeMenus(); applyLabels(); syncPad(); var up = rt.H > rt.W * 1.1; if (tall !== null && up !== tall) S.staticVersion++; tall = up; if (chap >= 0) frame(); else if (rt._atHome) rt.home(true); }, 180); });
+  nav = { build: function () { tall = rt.H > rt.W * 1.1; buildNav(); rt.home(true); }, pad: syncPad, isOpen: function () { return !list.hidden; }, want: function (v) { want = v; applyLabels(); }, action: function (id) { txt = false; rt.tourIdx = -1; chap = -1; for (var i = 0; i < S.tour.length; i++) if (S.tour[i].acts && S.tour[i].acts.indexOf(id) >= 0) chap = i; paint(); } };
   route();
 };
 })();
